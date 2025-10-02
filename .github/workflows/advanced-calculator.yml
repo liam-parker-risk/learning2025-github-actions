@@ -1,0 +1,145 @@
+name: Advanced Calculator
+
+on:
+  workflow_dispatch:
+    inputs:
+      first_number:
+        description: 'First number'
+        required: true
+        default: '10'
+        type: string
+      second_number:
+        description: 'Second number'
+        required: true
+        default: '5'
+        type: string
+      operator:
+        description: 'Mathematical operator'
+        required: true
+        default: '+'
+        type: choice
+        options:
+          - '+'
+          - '-'
+          - '*'
+          - '/'
+          - '%'
+          - '^'
+
+jobs:
+  calculate:
+    runs-on: ubuntu-latest
+    
+    outputs:
+      result: ${{ steps.calculation.outputs.result }}
+      operation: ${{ steps.calculation.outputs.operation }}
+      
+    steps:
+      - name: Validate Inputs
+        id: validate
+        run: |
+          # Validate that inputs are numbers
+          if ! [[ "${{ github.event.inputs.first_number }}" =~ ^-?[0-9]*\.?[0-9]+$ ]]; then
+            echo "❌ Error: First number is not a valid number"
+            exit 1
+          fi
+          
+          if ! [[ "${{ github.event.inputs.second_number }}" =~ ^-?[0-9]*\.?[0-9]+$ ]]; then
+            echo "❌ Error: Second number is not a valid number"
+            exit 1
+          fi
+          
+          # Check for division by zero
+          if [[ "${{ github.event.inputs.operator }}" == "/" && "${{ github.event.inputs.second_number }}" == "0" ]]; then
+            echo "❌ Error: Division by zero is not allowed"
+            exit 1
+          fi
+          
+          # Check for modulo by zero
+          if [[ "${{ github.event.inputs.operator }}" == "%" && "${{ github.event.inputs.second_number }}" == "0" ]]; then
+            echo "❌ Error: Modulo by zero is not allowed"
+            exit 1
+          fi
+          
+          echo "✅ Input validation passed"
+          
+      - name: Perform Calculation
+        id: calculation
+        run: |
+          first="${{ github.event.inputs.first_number }}"
+          second="${{ github.event.inputs.second_number }}"
+          op="${{ github.event.inputs.operator }}"
+          
+          echo "🔢 Calculating: $first $op $second"
+          
+          # Perform calculation based on operator
+          case "$op" in
+            "+")
+              result=$(echo "scale=6; $first + $second" | bc -l)
+              ;;
+            "-")
+              result=$(echo "scale=6; $first - $second" | bc -l)
+              ;;
+            "*")
+              result=$(echo "scale=6; $first * $second" | bc -l)
+              ;;
+            "/")
+              result=$(echo "scale=6; $first / $second" | bc -l)
+              ;;
+            "%")
+              result=$(echo "scale=6; $first % $second" | bc -l)
+              ;;
+            "^")
+              result=$(echo "scale=6; $first ^ $second" | bc -l)
+              ;;
+            *)
+              echo "❌ Error: Unsupported operator: $op"
+              exit 1
+              ;;
+          esac
+          
+          # Remove trailing zeros from decimal result
+          result=$(echo "$result" | sed 's/\.0*$//' | sed 's/\.\([0-9]*[1-9]\)0*$/.\1/')
+          
+          operation="$first $op $second"
+          
+          echo "result=$result" >> $GITHUB_OUTPUT
+          echo "operation=$operation" >> $GITHUB_OUTPUT
+          
+          echo "✅ Calculation completed successfully"
+          
+      - name: Display Result
+        run: |
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "🧮 CALCULATOR RESULTS"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "📊 Operation: ${{ steps.calculation.outputs.operation }}"
+          echo "🎯 Result: ${{ steps.calculation.outputs.result }}"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          
+      - name: Create Summary
+        run: |
+          {
+            echo "# 🧮 Calculator Results"
+            echo ""
+            echo "| Field | Value |"
+            echo "|-------|-------|"
+            echo "| **Operation** | \`${{ steps.calculation.outputs.operation }}\` |"
+            echo "| **Result** | \`${{ steps.calculation.outputs.result }}\` |"
+            echo "| **Operator Used** | \`${{ github.event.inputs.operator }}\` |"
+            echo "| **Timestamp** | $(date -u '+%Y-%m-%d %H:%M:%S UTC') |"
+            echo ""
+            echo "## ✅ Calculation completed successfully!"
+          } >> $GITHUB_STEP_SUMMARY
+          
+  display-result:
+    needs: calculate
+    runs-on: ubuntu-latest
+    if: success()
+    
+    steps:
+      - name: Show Final Result
+        run: |
+          echo "🎉 Final Result from previous job:"
+          echo "Operation: ${{ needs.calculate.outputs.operation }}"
+          echo "Result: ${{ needs.calculate.outputs.result }}"
